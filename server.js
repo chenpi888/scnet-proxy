@@ -1,8 +1,10 @@
 const http=require('http');
 http.createServer(async(req,res)=>{
- res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Content-Type');if(req.method==='OPTIONS'){res.writeHead(204);return res.end()}
+ res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Content-Type,x-chenpi-key');if(req.method==='OPTIONS'){res.writeHead(204);return res.end()}
  let chunks=[];req.on('data',c=>chunks.push(c));req.on('end',async()=>{
   const body=Buffer.concat(chunks);
+  const fromToolbox=(req.headers.origin||'').includes('chenpi-toolbox.pages.dev');
+  if(!fromToolbox&&req.headers['x-chenpi-key']!==process.env.PROXY_KEY){res.writeHead(401);return res.end('unauthorized')}
   try{
    if(req.url==='/api/ai'&&req.method==='POST'){
     const r=await fetch('https://api.scnet.cn/api/llm/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','User-Agent':'Mozilla/5.0',Authorization:'Bearer '+process.env.SCNET_API_KEY},body});
