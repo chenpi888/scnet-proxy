@@ -14,6 +14,10 @@ http.createServer(async(req,res)=>{
     const r=await fetch('https://inferaft.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.INFERAFT_API_KEY},body});
     res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text());
    }
+   if(req.url==='/api/oc'&&req.method==='POST'){
+    const r=await fetch('https://opencode.ai/inference/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.OPENCODE_API_KEY},body});
+    res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text());
+   }
    if(req.url.startsWith('/api/stt')&&req.method==='POST'){
     const r=await fetch('https://api.deepgram.com/v1/listen?model=nova-3&language=zh&smart_format=true',{method:'POST',headers:{'Content-Type':req.headers['content-type']||'audio/wav',Authorization:'Token '+process.env.DEEPGRAM_API_KEY},body});
     res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text());
