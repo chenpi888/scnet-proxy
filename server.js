@@ -1,8 +1,17 @@
 const http=require('http');
 http.createServer(async(req,res)=>{
- if(req.url!=='/api/ai'||req.method!=='POST'){res.writeHead(404);return res.end()}
- let b='';req.on('data',c=>b+=c);req.on('end',async()=>{
-  const r=await fetch('https://api.scnet.cn/api/llm/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','User-Agent':'Mozilla/5.0',Authorization:'Bearer '+process.env.SCNET_API_KEY},body:b});
-  res.writeHead(r.status,{'Content-Type':'application/json'});res.end(await r.text());
+ let chunks=[];req.on('data',c=>chunks.push(c));req.on('end',async()=>{
+  const body=Buffer.concat(chunks);
+  try{
+   if(req.url==='/api/ai'&&req.method==='POST'){
+    const r=await fetch('https://api.scnet.cn/api/llm/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','User-Agent':'Mozilla/5.0',Authorization:'Bearer '+process.env.SCNET_API_KEY},body});
+    res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text());
+   }
+   if(req.url.startsWith('/api/stt')&&req.method==='POST'){
+    const r=await fetch('https://api.deepgram.com/v1/listen?model=nova-3&language=zh&smart_format=true',{method:'POST',headers:{'Content-Type':req.headers['content-type']||'audio/wav',Authorization:'Token '+process.env.DEEPGRAM_API_KEY},body});
+    res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text());
+   }
+  }catch(e){res.writeHead(502);return res.end(String(e))}
+  res.writeHead(404);res.end();
  });
 }).listen(process.env.PORT||3000);
