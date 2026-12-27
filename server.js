@@ -5,8 +5,15 @@ http.createServer(async(req,res)=>{
  res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Access-Control-Allow-Headers','Content-Type,x-chenpi-key,x-bridge-nonce');if(req.method==='OPTIONS'){res.writeHead(204);return res.end()}
  let chunks=[];req.on('data',c=>chunks.push(c));req.on('end',async()=>{
   const body=Buffer.concat(chunks);
-  const fromToolbox=(req.headers.origin||'').includes('chenpi-toolbox.pages.dev');
-  if(!fromToolbox&&req.headers['x-chenpi-key']!==process.env.PROXY_KEY){res.writeHead(401);return res.end('unauthorized')}
+  const origin=req.headers.origin||'';
+  const fromToolbox=origin.includes('chenpi-toolbox.pages.dev');
+  const isBridge=req.url.startsWith('/api/bridge-');
+  // bridge 接口靠一次性 nonce 把关（书签法从 vikasit.ai 发起，无 PROXY_KEY）
+  if(!fromToolbox&&!isBridge&&req.headers['x-chenpi-key']!==process.env.PROXY_KEY){res.writeHead(401);return res.end('unauthorized')}
+  const parseBody=()=>{ // JSON 或表单（书签 fetch 被 CSP 拦时的 form 兜底）
+    const s=body.toString();
+    try{return JSON.parse(s||'{}')}catch(e){return Object.fromEntries(new URLSearchParams(s))}
+  };
   try{
    if(req.url==='/api/ai'&&req.method==='POST'){
     const r=await fetch('https://api.scnet.cn/api/llm/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','User-Agent':'Mozilla/5.0',Authorization:'Bearer '+process.env.SCNET_API_KEY},body});
@@ -21,16 +28,18 @@ http.createServer(async(req,res)=>{
     res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text());
    }
    if(req.url==='/api/bridge-test'&&req.method==='POST'){
-    const j=JSON.parse(body||'{}');const k=String(j.key||'');
+    const j=parseBody();const k=String(j.key||'');
     res.writeHead(200,{'Content-Type':'application/json'});
     return res.end(JSON.stringify({ok:true,test:true,masked:maskKey(k),length:k.length}));
    }
    if(req.url==='/api/bridge-key'&&req.method==='POST'){
-    const nonce=req.headers['x-bridge-nonce']||'';
-    if(!fromToolbox||!process.env.BRIDGE_NONCE||nonce!==process.env.BRIDGE_NONCE||usedNonces.has(nonce)){
-      res.writeHead(403,{'Content-Type':'application/json'});return res.end(JSON.stringify({ok:false,error:'bad or used nonce'}));
+    const j=parseBody();
+    const nonce=req.headers['x-bridge-nonce']||j.nonce||'';
+    const originOk=fromToolbox||origin==='https://vikasit.ai';
+    if(!originOk||!process.env.BRIDGE_NONCE||nonce!==process.env.BRIDGE_NONCE||usedNonces.has(nonce)){
+      res.writeHead(403,{'Content-Type':'application/json'});return res.end(JSON.stringify({ok:false,error:'bad origin or used nonce'}));
     }
-    const j=JSON.parse(body||'{}');const k=String(j.key||'').trim();const provider=String(j.provider||'vikasit');
+    const k=String(j.key||'').trim();const provider=String(j.provider||'vikasit');
     if(!/^sk-[A-Za-z0-9_-]{16,}$/.test(k)){res.writeHead(400,{'Content-Type':'application/json'});return res.end(JSON.stringify({ok:false,error:'bad key format'}));}
     usedNonces.add(nonce);bridgeKeys[provider]=k;
     let test=null;
@@ -44,6 +53,7 @@ http.createServer(async(req,res)=>{
     return res.end(JSON.stringify({ok:true,provider,masked:maskKey(k),length:k.length,test}));
    }
    if(req.url==='/api/bridge-status'&&req.method==='GET'){
+    if(!fromToolbox&&req.headers['x-chenpi-key']!==process.env.PROXY_KEY){res.writeHead(401);return res.end('unauthorized')}
     res.writeHead(200,{'Content-Type':'application/json'});
     return res.end(JSON.stringify({ok:true,keys:Object.fromEntries(Object.entries(bridgeKeys).map(([p,k])=>[p,maskKey(k)])),envVikasit:!!process.env.VIKASIT_API_KEY}));
    }
